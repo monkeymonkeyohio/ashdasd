@@ -128,19 +128,6 @@
       return runFetch(null);
     }
      
-      return nativeFetch(out, customInit).then(function(res) {
-        if (retryable(res.status) && idx < window.__gdProxyBases.length - 1) {
-          return attempt(input, init, target, idx + 1);
-        }
-        window.__gdProxyBase = window.__gdProxyBases[idx];
-        return res;
-      }, function(err) {
-        if (idx < window.__gdProxyBases.length - 1) {
-          return attempt(input, init, target, idx + 1);
-        }
-        throw err;
-      });
-    }
 
     window.fetch = function(input, init) {
       var u = (typeof input === "string") ? input : (input && input.url);
