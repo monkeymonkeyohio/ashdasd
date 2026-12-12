@@ -21,6 +21,120 @@
   }
 </script>
 
+  <script>
+(() => {
+  window.__gdHack = {
+    speed: 1.0,
+    audioSync: true,
+    rainbowBg: false
+  };
+
+  // 1. Hook performance.now & requestAnimationFrame for Speedhack
+  const origPerfNow = performance.now.bind(performance);
+  const origRAF = window.requestAnimationFrame.bind(window);
+  let lastReal = origPerfNow();
+  let virtualTime = lastReal;
+
+  performance.now = () => {
+    const now = origPerfNow();
+    virtualTime += (now - lastReal) * window.__gdHack.speed;
+    lastReal = now;
+    return virtualTime;
+  };
+
+  window.requestAnimationFrame = (cb) => {
+    return origRAF(() => cb(performance.now()));
+  };
+
+  // 2. Hook Web Audio API (OpenAL/SDL audio backend in Emscripten) for Audio Speed Sync
+  const OrigAudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (OrigAudioCtx) {
+    const origCreateBufferSource = OrigAudioCtx.prototype.createBufferSource;
+    OrigAudioCtx.prototype.createBufferSource = function () {
+      const src = origCreateBufferSource.apply(this, arguments);
+      const origStart = src.start.bind(src);
+      src.start = function () {
+        if (window.__gdHack.audioSync) {
+          try { src.playbackRate.value = window.__gdHack.speed; } catch (e) {}
+        }
+        return origStart.apply(this, arguments);
+      };
+      return src;
+    };
+  }
+
+  // 3. Build the Floating UI Overlay (Toggle with 'Tab' or 'Right Shift')
+  window.addEventListener("DOMContentLoaded", () => {
+    const panel = document.createElement("div");
+    panel.id = "gd-hack-menu";
+    panel.style.cssText = `
+      position: fixed; top: 16px; left: 16px; z-index: 999999;
+      background: rgba(18, 18, 24, 0.92); color: #fff;
+      border: 2px solid #00e5ff; border-radius: 10px;
+      padding: 14px 16px; width: 230px; font-family: sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6); user-select: none;
+    `;
+
+    panel.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong style="color:#00e5ff;font-size:15px;">GD WASM Menu</strong>
+        <span style="font-size:11px;color:#aaa;">[Tab] Hide</span>
+      </div>
+
+      <label style="font-size:13px;display:block;margin-bottom:4px;">
+        Speedhack: <span id="gd-speed-val">1.00</span>x
+      </label>
+      <input id="gd-speed-slider" type="range" min="0.1" max="3.0" step="0.05" value="1.0"
+        style="width:100%;margin-bottom:8px;cursor:pointer;">
+
+      <div style="display:flex;gap:6px;margin-bottom:10px;">
+        <button class="gd-preset" data-spd="0.25" style="flex:1;cursor:pointer;">0.25x</button>
+        <button class="gd-preset" data-spd="0.5" style="flex:1;cursor:pointer;">0.5x</button>
+        <button class="gd-preset" data-spd="1.0" style="flex:1;cursor:pointer;">1.0x</button>
+        <button class="gd-preset" data-spd="1.5" style="flex:1;cursor:pointer;">1.5x</button>
+      </div>
+
+      <label style="font-size:13px;display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;">
+        <input id="gd-audio-sync" type="checkbox" checked> Sync Music Speed
+      </label>
+
+      <button id="gd-noclip-info" style="width:100%;padding:6px;background:#2a2a38;color:#bbb;border:1px solid #444;border-radius:6px;cursor:pointer;font-size:12px;">
+        Noclip (WASM Memory Patch Info)
+      </button>
+    `;
+
+    document.body.appendChild(panel);
+
+    const slider = document.getElementById("gd-speed-slider");
+    const valLabel = document.getElementById("gd-speed-val");
+
+    const setSpeed = (val) => {
+      const num = parseFloat(val);
+      window.__gdHack.speed = num;
+      slider.value = num;
+      valLabel.textContent = num.toFixed(2);
+    };
+
+    slider.addEventListener("input", (e) => setSpeed(e.target.value));
+    panel.querySelectorAll(".gd-preset").forEach((btn) => {
+      btn.addEventListener("click", () => setSpeed(btn.dataset.spd));
+    });
+
+    document.getElementById("gd-audio-sync").addEventListener("change", (e) => {
+      window.__gdHack.audioSync = e.target.checked;
+    });
+    
+
+    // Hide/Show menu with Tab or Right Shift
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" || e.code === "ShiftRight") {
+        e.preventDefault();
+        panel.style.display = panel.style.display === "none" ? "block" : "none";
+      }
+    });
+  });
+})();
+</script>
 <!-- 1. BASE CONFIGURATION & CLOUDFLARE BOOMLINGS PROXY ENGINE -->
 <script>
   window.__CDN_BASE = "https://cdn.jsdelivr.net/gh/monkeymonkeyohio/gd-webport@main/";
