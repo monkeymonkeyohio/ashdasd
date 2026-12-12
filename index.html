@@ -26,13 +26,12 @@
   window.__gdHack = {
     speed: 1.0,
     audioSync: true,
-    fpsCap: 0, // 0 = Uncapped (Monitor Refresh Rate)
+    fpsCap: 0,
     spammer: false,
     cps: 15,
     brightness: 100
   };
 
-  // 1. Speedhack & Custom FPS Limiter Hook
   const origPerfNow = performance.now.bind(performance);
   const origRAF = window.requestAnimationFrame.bind(window);
   let lastReal = origPerfNow(), virtualTime = lastReal;
@@ -64,7 +63,6 @@
     return origRAF(loop);
   };
 
-  // 2. Audio Speed Sync
   const OrigAudioCtx = window.AudioContext || window.webkitAudioContext;
   if (OrigAudioCtx) {
     const origCreate = OrigAudioCtx.prototype.createBufferSource;
@@ -81,7 +79,6 @@
     };
   }
 
-  // 3. Auto-Spammer Loop (Hold 'F' to spam jump)
   let holdingSpamKey = false;
   let spamTimer = null;
 
@@ -107,7 +104,6 @@
     }
   });
 
-  // 4. Floating UI Menu + Live FPS & CPS Counter
   window.addEventListener("DOMContentLoaded", () => {
     let clicks = [];
     let frameTimes = [];
@@ -118,7 +114,6 @@
       if (!e.repeat && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) recordClick();
     });
 
-    // Track real rendered FPS
     const trackFPS = () => {
       const now = origPerfNow();
       frameTimes.push(now);
@@ -129,54 +124,53 @@
 
     const panel = document.createElement("div");
     panel.style.cssText = `
-      position: fixed; top: 16px; left: 16px; z-index: 999999;
-      background: rgba(18, 18, 24, 0.92); color: #fff;
-      border: 2px solid #00e5ff; border-radius: 10px;
-      padding: 14px 16px; width: 245px; font-family: sans-serif;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.6); user-select: none; font-size: 13px;
+      position: fixed; top: 12px; left: 12px; z-index: 999999;
+      background: #141414; color: #e0e0e0;
+      border: 1px solid #3a3a3a;
+      padding: 10px; width: 220px; font-family: monospace;
+      user-select: none; font-size: 12px;
     `;
 
     panel.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong style="color:#00e5ff;font-size:15px;">GD Web Menu</strong>
-        <div style="display:flex;gap:4px;">
-          <span id="gd-fps-live" style="background:#00ff8822;color:#00ff88;padding:2px 6px;border-radius:4px;font-weight:bold;">0 FPS</span>
-          <span id="gd-cps" style="background:#00e5ff22;color:#00e5ff;padding:2px 6px;border-radius:4px;font-weight:bold;">0 CPS</span>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding-bottom:6px;margin-bottom:8px;">
+        <span style="font-weight:bold;color:#fff;">Hack Menu</span>
+        <span style="color:#888;font-size:11px;"><span id="gd-fps-live">0</span>fps | <span id="gd-cps">0</span>cps</span>
+      </div>
+
+      <div style="margin-bottom:6px;">
+        Speed: <span id="gd-spd-lbl">1.00</span>x
+        <input id="gd-spd" type="range" min="0.1" max="3.0" step="0.05" value="1.0" style="width:100%;margin-top:3px;">
+      </div>
+
+      <label style="display:block;margin-bottom:8px;cursor:pointer;">
+        <input id="gd-aud" type="checkbox" checked> Sync Music
+      </label>
+
+      <div style="border-top:1px solid #2a2a2a;padding-top:8px;margin-bottom:8px;">
+        FPS Cap: <span id="gd-fps-lbl">Max</span>
+        <input id="gd-fps" type="range" min="0" max="240" step="15" value="0" style="width:100%;margin:3px 0 4px;">
+        <div style="display:flex;gap:3px;">
+          <button class="gd-fps-btn" data-fps="60" style="flex:1;background:#222;color:#ddd;border:1px solid #444;cursor:pointer;font-family:monospace;font-size:11px;">60</button>
+          <button class="gd-fps-btn" data-fps="120" style="flex:1;background:#222;color:#ddd;border:1px solid #444;cursor:pointer;font-family:monospace;font-size:11px;">120</button>
+          <button class="gd-fps-btn" data-fps="240" style="flex:1;background:#222;color:#ddd;border:1px solid #444;cursor:pointer;font-family:monospace;font-size:11px;">240</button>
+          <button class="gd-fps-btn" data-fps="0" style="flex:1;background:#222;color:#ddd;border:1px solid #444;cursor:pointer;font-family:monospace;font-size:11px;">Max</button>
         </div>
       </div>
 
-      <label>Speed: <strong id="gd-spd-lbl">1.00</strong>x</label>
-      <input id="gd-spd" type="range" min="0.1" max="3.0" step="0.05" value="1.0" style="width:100%;margin:4px 0 6px;">
-
-      <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;">
-        <input id="gd-aud" type="checkbox" checked> Sync Music Speed
-      </label>
-
-      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
-
-      <label>FPS Cap: <strong id="gd-fps-lbl">Uncapped</strong></label>
-      <input id="gd-fps" type="range" min="0" max="240" step="15" value="0" style="width:100%;margin:4px 0 6px;">
-      <div style="display:flex;gap:4px;margin-bottom:8px;">
-        <button class="gd-fps-btn" data-fps="60" style="flex:1;cursor:pointer;font-size:11px;">60</button>
-        <button class="gd-fps-btn" data-fps="120" style="flex:1;cursor:pointer;font-size:11px;">120</button>
-        <button class="gd-fps-btn" data-fps="240" style="flex:1;cursor:pointer;font-size:11px;">240</button>
-        <button class="gd-fps-btn" data-fps="0" style="flex:1;cursor:pointer;font-size:11px;">Max</button>
+      <div style="border-top:1px solid #2a2a2a;padding-top:8px;margin-bottom:8px;">
+        <label style="display:block;margin-bottom:4px;cursor:pointer;">
+          <input id="gd-spam" type="checkbox"> Spammer [Hold F]
+        </label>
+        CPS: <span id="gd-cps-lbl">15</span>
+        <input id="gd-spam-cps" type="range" min="5" max="40" step="1" value="15" style="width:100%;margin-top:3px;">
       </div>
 
-      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
+      <div style="border-top:1px solid #2a2a2a;padding-top:8px;margin-bottom:6px;">
+        Brightness: <span id="gd-bri-lbl">100</span>%
+        <input id="gd-bri" type="range" min="100" max="250" step="10" value="100" style="width:100%;margin-top:3px;">
+      </div>
 
-      <label style="display:flex;align-items:center;gap:6px;margin-bottom:4px;cursor:pointer;">
-        <input id="gd-spam" type="checkbox"> Hold <b>[F]</b> Auto-Spammer
-      </label>
-      <label>Spam CPS: <strong id="gd-cps-lbl">15</strong></label>
-      <input id="gd-spam-cps" type="range" min="5" max="40" step="1" value="15" style="width:100%;margin:4px 0 8px;">
-
-      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
-
-      <label>Brightness Boost: <strong id="gd-bri-lbl">100</strong>%</label>
-      <input id="gd-bri" type="range" min="100" max="250" step="10" value="100" style="width:100%;margin:4px 0 8px;">
-
-      <div style="font-size:11px;color:#999;text-align:center;">Press <b>[Tab]</b> to Hide/Show</div>
+      <div style="color:#666;font-size:10px;text-align:right;">[Tab] toggle</div>
     `;
 
     document.body.appendChild(panel);
@@ -184,8 +178,8 @@
     setInterval(() => {
       const now = origPerfNow();
       clicks = clicks.filter(t => now - t <= 1000);
-      document.getElementById("gd-cps").textContent = `${clicks.length} CPS`;
-      document.getElementById("gd-fps-live").textContent = `${frameTimes.length} FPS`;
+      document.getElementById("gd-cps").textContent = clicks.length;
+      document.getElementById("gd-fps-live").textContent = frameTimes.length;
     }, 150);
 
     document.getElementById("gd-spd").addEventListener("input", (e) => {
@@ -201,7 +195,7 @@
       const num = parseInt(val, 10);
       window.__gdHack.fpsCap = num;
       document.getElementById("gd-fps").value = num;
-      document.getElementById("gd-fps-lbl").textContent = num === 0 ? "Uncapped" : `${num} FPS`;
+      document.getElementById("gd-fps-lbl").textContent = num === 0 ? "Max" : num;
     };
 
     document.getElementById("gd-fps").addEventListener("input", (e) => setFPS(e.target.value));
@@ -234,6 +228,8 @@
   });
 })();
 </script>
+
+
 
 <!-- 1. BASE CONFIGURATION & CLOUDFLARE BOOMLINGS PROXY ENGINE -->
 <script>
