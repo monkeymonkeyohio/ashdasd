@@ -26,14 +26,17 @@
   window.__gdHack = {
     speed: 1.0,
     audioSync: true,
-    rainbowBg: false
+    fpsCap: 0, // 0 = Uncapped (Monitor Refresh Rate)
+    spammer: false,
+    cps: 15,
+    brightness: 100
   };
 
-  // 1. Hook performance.now & requestAnimationFrame for Speedhack
+  // 1. Speedhack & Custom FPS Limiter Hook
   const origPerfNow = performance.now.bind(performance);
   const origRAF = window.requestAnimationFrame.bind(window);
-  let lastReal = origPerfNow();
-  let virtualTime = lastReal;
+  let lastReal = origPerfNow(), virtualTime = lastReal;
+  let lastFrameReal = lastReal;
 
   performance.now = () => {
     const now = origPerfNow();
@@ -43,15 +46,30 @@
   };
 
   window.requestAnimationFrame = (cb) => {
-    return origRAF(() => cb(performance.now()));
+    const loop = () => {
+      const now = origPerfNow();
+      const cap = window.__gdHack.fpsCap;
+      if (cap > 0) {
+        const interval = 1000 / cap;
+        if (now - lastFrameReal < interval) {
+          origRAF(loop);
+          return;
+        }
+        lastFrameReal = now - ((now - lastFrameReal) % interval);
+      } else {
+        lastFrameReal = now;
+      }
+      cb(performance.now());
+    };
+    return origRAF(loop);
   };
 
-  // 2. Hook Web Audio API (OpenAL/SDL audio backend in Emscripten) for Audio Speed Sync
+  // 2. Audio Speed Sync
   const OrigAudioCtx = window.AudioContext || window.webkitAudioContext;
   if (OrigAudioCtx) {
-    const origCreateBufferSource = OrigAudioCtx.prototype.createBufferSource;
+    const origCreate = OrigAudioCtx.prototype.createBufferSource;
     OrigAudioCtx.prototype.createBufferSource = function () {
-      const src = origCreateBufferSource.apply(this, arguments);
+      const src = origCreate.apply(this, arguments);
       const origStart = src.start.bind(src);
       src.start = function () {
         if (window.__gdHack.audioSync) {
@@ -63,71 +81,152 @@
     };
   }
 
-  // 3. Build the Floating UI Overlay (Toggle with 'Tab' or 'Right Shift')
+  // 3. Auto-Spammer Loop (Hold 'F' to spam jump)
+  let holdingSpamKey = false;
+  let spamTimer = null;
+
+  const triggerJumpPulse = () => {
+    const canvas = document.querySelector("canvas") || document.body;
+    const down = new KeyboardEvent("keydown", { key: " ", code: "Space", keyCode: 32, which: 32, bubbles: true });
+    const up = new KeyboardEvent("keyup", { key: " ", code: "Space", keyCode: 32, which: 32, bubbles: true });
+    canvas.dispatchEvent(down);
+    setTimeout(() => canvas.dispatchEvent(up), 15);
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyF" && window.__gdHack.spammer && !holdingSpamKey) {
+      holdingSpamKey = true;
+      spamTimer = setInterval(triggerJumpPulse, 1000 / window.__gdHack.cps);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "KeyF") {
+      holdingSpamKey = false;
+      clearInterval(spamTimer);
+    }
+  });
+
+  // 4. Floating UI Menu + Live FPS & CPS Counter
   window.addEventListener("DOMContentLoaded", () => {
+    let clicks = [];
+    let frameTimes = [];
+
+    const recordClick = () => clicks.push(origPerfNow());
+    window.addEventListener("mousedown", recordClick);
+    window.addEventListener("keydown", (e) => {
+      if (!e.repeat && (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW")) recordClick();
+    });
+
+    // Track real rendered FPS
+    const trackFPS = () => {
+      const now = origPerfNow();
+      frameTimes.push(now);
+      frameTimes = frameTimes.filter(t => now - t <= 1000);
+      origRAF(trackFPS);
+    };
+    origRAF(trackFPS);
+
     const panel = document.createElement("div");
-    panel.id = "gd-hack-menu";
     panel.style.cssText = `
       position: fixed; top: 16px; left: 16px; z-index: 999999;
       background: rgba(18, 18, 24, 0.92); color: #fff;
       border: 2px solid #00e5ff; border-radius: 10px;
-      padding: 14px 16px; width: 230px; font-family: sans-serif;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.6); user-select: none;
+      padding: 14px 16px; width: 245px; font-family: sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.6); user-select: none; font-size: 13px;
     `;
 
     panel.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong style="color:#00e5ff;font-size:15px;">GD WASM Menu</strong>
-        <span style="font-size:11px;color:#aaa;">[Tab] Hide</span>
+        <strong style="color:#00e5ff;font-size:15px;">GD Web Menu</strong>
+        <div style="display:flex;gap:4px;">
+          <span id="gd-fps-live" style="background:#00ff8822;color:#00ff88;padding:2px 6px;border-radius:4px;font-weight:bold;">0 FPS</span>
+          <span id="gd-cps" style="background:#00e5ff22;color:#00e5ff;padding:2px 6px;border-radius:4px;font-weight:bold;">0 CPS</span>
+        </div>
       </div>
 
-      <label style="font-size:13px;display:block;margin-bottom:4px;">
-        Speedhack: <span id="gd-speed-val">1.00</span>x
-      </label>
-      <input id="gd-speed-slider" type="range" min="0.1" max="3.0" step="0.05" value="1.0"
-        style="width:100%;margin-bottom:8px;cursor:pointer;">
+      <label>Speed: <strong id="gd-spd-lbl">1.00</strong>x</label>
+      <input id="gd-spd" type="range" min="0.1" max="3.0" step="0.05" value="1.0" style="width:100%;margin:4px 0 6px;">
 
-      <div style="display:flex;gap:6px;margin-bottom:10px;">
-        <button class="gd-preset" data-spd="0.25" style="flex:1;cursor:pointer;">0.25x</button>
-        <button class="gd-preset" data-spd="0.5" style="flex:1;cursor:pointer;">0.5x</button>
-        <button class="gd-preset" data-spd="1.0" style="flex:1;cursor:pointer;">1.0x</button>
-        <button class="gd-preset" data-spd="1.5" style="flex:1;cursor:pointer;">1.5x</button>
+      <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;">
+        <input id="gd-aud" type="checkbox" checked> Sync Music Speed
+      </label>
+
+      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
+
+      <label>FPS Cap: <strong id="gd-fps-lbl">Uncapped</strong></label>
+      <input id="gd-fps" type="range" min="0" max="240" step="15" value="0" style="width:100%;margin:4px 0 6px;">
+      <div style="display:flex;gap:4px;margin-bottom:8px;">
+        <button class="gd-fps-btn" data-fps="60" style="flex:1;cursor:pointer;font-size:11px;">60</button>
+        <button class="gd-fps-btn" data-fps="120" style="flex:1;cursor:pointer;font-size:11px;">120</button>
+        <button class="gd-fps-btn" data-fps="240" style="flex:1;cursor:pointer;font-size:11px;">240</button>
+        <button class="gd-fps-btn" data-fps="0" style="flex:1;cursor:pointer;font-size:11px;">Max</button>
       </div>
 
-      <label style="font-size:13px;display:flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;">
-        <input id="gd-audio-sync" type="checkbox" checked> Sync Music Speed
-      </label>
+      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
 
-      <button id="gd-noclip-info" style="width:100%;padding:6px;background:#2a2a38;color:#bbb;border:1px solid #444;border-radius:6px;cursor:pointer;font-size:12px;">
-        Noclip (WASM Memory Patch Info)
-      </button>
+      <label style="display:flex;align-items:center;gap:6px;margin-bottom:4px;cursor:pointer;">
+        <input id="gd-spam" type="checkbox"> Hold <b>[F]</b> Auto-Spammer
+      </label>
+      <label>Spam CPS: <strong id="gd-cps-lbl">15</strong></label>
+      <input id="gd-spam-cps" type="range" min="5" max="40" step="1" value="15" style="width:100%;margin:4px 0 8px;">
+
+      <hr style="border:0;border-top:1px solid #333;margin:8px 0;">
+
+      <label>Brightness Boost: <strong id="gd-bri-lbl">100</strong>%</label>
+      <input id="gd-bri" type="range" min="100" max="250" step="10" value="100" style="width:100%;margin:4px 0 8px;">
+
+      <div style="font-size:11px;color:#999;text-align:center;">Press <b>[Tab]</b> to Hide/Show</div>
     `;
 
     document.body.appendChild(panel);
 
-    const slider = document.getElementById("gd-speed-slider");
-    const valLabel = document.getElementById("gd-speed-val");
+    setInterval(() => {
+      const now = origPerfNow();
+      clicks = clicks.filter(t => now - t <= 1000);
+      document.getElementById("gd-cps").textContent = `${clicks.length} CPS`;
+      document.getElementById("gd-fps-live").textContent = `${frameTimes.length} FPS`;
+    }, 150);
 
-    const setSpeed = (val) => {
-      const num = parseFloat(val);
-      window.__gdHack.speed = num;
-      slider.value = num;
-      valLabel.textContent = num.toFixed(2);
-    };
-
-    slider.addEventListener("input", (e) => setSpeed(e.target.value));
-    panel.querySelectorAll(".gd-preset").forEach((btn) => {
-      btn.addEventListener("click", () => setSpeed(btn.dataset.spd));
+    document.getElementById("gd-spd").addEventListener("input", (e) => {
+      window.__gdHack.speed = parseFloat(e.target.value);
+      document.getElementById("gd-spd-lbl").textContent = window.__gdHack.speed.toFixed(2);
     });
 
-    document.getElementById("gd-audio-sync").addEventListener("change", (e) => {
+    document.getElementById("gd-aud").addEventListener("change", (e) => {
       window.__gdHack.audioSync = e.target.checked;
     });
-    
 
-    // Hide/Show menu with Tab or Right Shift
+    const setFPS = (val) => {
+      const num = parseInt(val, 10);
+      window.__gdHack.fpsCap = num;
+      document.getElementById("gd-fps").value = num;
+      document.getElementById("gd-fps-lbl").textContent = num === 0 ? "Uncapped" : `${num} FPS`;
+    };
+
+    document.getElementById("gd-fps").addEventListener("input", (e) => setFPS(e.target.value));
+    panel.querySelectorAll(".gd-fps-btn").forEach(btn => {
+      btn.addEventListener("click", () => setFPS(btn.dataset.fps));
+    });
+
+    document.getElementById("gd-spam").addEventListener("change", (e) => {
+      window.__gdHack.spammer = e.target.checked;
+    });
+
+    document.getElementById("gd-spam-cps").addEventListener("input", (e) => {
+      window.__gdHack.cps = parseInt(e.target.value, 10);
+      document.getElementById("gd-cps-lbl").textContent = window.__gdHack.cps;
+    });
+
+    document.getElementById("gd-bri").addEventListener("input", (e) => {
+      window.__gdHack.brightness = parseInt(e.target.value, 10);
+      document.getElementById("gd-bri-lbl").textContent = window.__gdHack.brightness;
+      const canvas = document.querySelector("canvas");
+      if (canvas) canvas.style.filter = `brightness(${window.__gdHack.brightness}%)`;
+    });
+
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Tab" || e.code === "ShiftRight") {
+      if (e.key === "Tab") {
         e.preventDefault();
         panel.style.display = panel.style.display === "none" ? "block" : "none";
       }
@@ -135,6 +234,7 @@
   });
 })();
 </script>
+
 <!-- 1. BASE CONFIGURATION & CLOUDFLARE BOOMLINGS PROXY ENGINE -->
 <script>
   window.__CDN_BASE = "https://cdn.jsdelivr.net/gh/monkeymonkeyohio/gd-webport@main/";
